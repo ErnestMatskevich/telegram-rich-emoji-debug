@@ -4,6 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 ARG BUILD_JOBS=2
 COPY scripts/build.sh scripts/upstream.sha /build-input/
+COPY patches/bot-api-trace.patch patches/tdlib-trace.patch /build-input/
 RUN sh /build-input/build.sh
 
 FROM debian:bookworm-slim

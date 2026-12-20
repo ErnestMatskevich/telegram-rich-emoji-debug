@@ -1,0 +1,111 @@
+--- a/td/telegram/InlineMessageManager.cpp
++++ b/td/telegram/InlineMessageManager.cpp
+@@ -31,6 +31,8 @@
+ #include "td/utils/Status.h"
+ #include "td/utils/tl_parsers.h"
+ 
++#include <cstdio>
++
+ namespace td {
+ 
+ static int32 get_inline_message_dc_id(
+@@ -79,6 +81,7 @@
+ 
+ class EditInlineMessageQuery final : public Td::ResultHandler {
+   Promise<Unit> promise_;
++  bool rich_trace_ = false;
+ 
+  public:
+   explicit EditInlineMessageQuery(Promise<Unit> &&promise) : promise_(std::move(promise)) {
+@@ -102,6 +105,12 @@
+       entities = get_input_message_entities(td_->user_manager_.get(), text, "EditInlineMessageQuery");
+     }
+ 
++    rich_trace_ = input_media.rich_message_ != nullptr;
++    if (rich_trace_) {
++      std::fprintf(stderr, "[rich-emoji-trace] stage=rpc_dispatch inline_id_kind=%s\n",
++                   input_bot_inline_message_id->get_id() == telegram_api::inputBotInlineMessageID64::ID ? "64" : "32");
++      std::fflush(stderr);
++    }
+     auto dc_id = DcId::internal(get_inline_message_dc_id(input_bot_inline_message_id));
+     send_query(G()->net_query_creator().create(
+         telegram_api::messages_editInlineBotMessage(
+@@ -117,12 +126,21 @@
+       return on_error(result_ptr.move_as_error());
+     }
+ 
++    if (rich_trace_) {
++      std::fprintf(stderr, "[rich-emoji-trace] stage=rpc_result server_bool=%d\n",
++                   static_cast<int>(result_ptr.ok()));
++      std::fflush(stderr);
++    }
+     LOG_IF(ERROR, !result_ptr.ok()) << "Receive false in result of editInlineMessage";
+ 
+     promise_.set_value(Unit());
+   }
+ 
+   void on_error(Status status) final {
++    if (rich_trace_) {
++      std::fprintf(stderr, "[rich-emoji-trace] stage=rpc_error code=%d\n", static_cast<int>(status.code()));
++      std::fflush(stderr);
++    }
+     LOG(INFO) << "Receive error for EditInlineMessageQuery: " << status;
+     promise_.set_error(std::move(status));
+   }
+@@ -277,6 +295,23 @@
+     if (input_rich_message == nullptr) {
+       return promise.set_error(400, "Invalid message content specified");
+     }
++    const auto kind = input_rich_message->get_id();
++    const char *format = kind == telegram_api::inputRichMessageHTML::ID ? "html" :
++                         kind == telegram_api::inputRichMessage::ID ? "blocks" : "other";
++    bool has_probe = false;
++    if (kind == telegram_api::inputRichMessageHTML::ID) {
++      auto *html = static_cast<const telegram_api::inputRichMessageHTML *>(input_rich_message.get());
++      has_probe = html->html_.find("5276324072815375359") != string::npos;
++    } else if (kind == telegram_api::inputRichMessage::ID) {
++      for (const auto &emoji_id : rich_message.get_custom_emoji_ids()) {
++        if (emoji_id.get() == 5276324072815375359LL) {
++          has_probe = true;
++        }
++      }
++    }
++    std::fprintf(stderr, "[rich-emoji-trace] stage=tdlib_convert format=%s probe_marker=%d\n",
++                 format, static_cast<int>(has_probe));
++    std::fflush(stderr);
+     td_->create_handler<EditInlineMessageQuery>(std::move(promise))
+         ->send(std::move(input_bot_inline_message_id), false, nullptr, false, std::move(input_rich_message), false,
+                new_reply_markup);
+--- a/td/telegram/net/NetQueryCreator.cpp
++++ b/td/telegram/net/NetQueryCreator.cpp
+@@ -19,6 +19,9 @@
+ #include "td/utils/logging.h"
+ #include "td/utils/Slice.h"
+ #include "td/utils/Storer.h"
++
++#include <cstdio>
++#include <string>
+ 
+ namespace td {
+ 
+@@ -59,6 +62,20 @@
+       << format::as_hex_dump<4>(slice.as_slice());
+   if (prefix != nullptr) {
+     slice.as_mutable_slice().copy_from(prefix_str);
++  }
++
++  // Inspect the actual serialized request before compression. Never print it.
++  if (function.get_id() == telegram_api::messages_editInlineBotMessage::ID) {
++    const auto &edit = static_cast<const telegram_api::messages_editInlineBotMessage &>(function);
++    if (edit.rich_message_ != nullptr) {
++      const auto bytes = slice.as_slice().str();
++      // TL textCustomEmoji constructor (0xa26156c0) + probe document ID, little-endian.
++      const std::string probe_tl("\xc0\x56\x61\xa2\xff\xb3\x00\x00\xca\x44\x39\x49", 12);
++      std::fprintf(stderr, "[rich-emoji-trace] stage=mtproto_serialized ascii_probe=%d tl_probe=%d\n",
++                   static_cast<int>(bytes.find("5276324072815375359") != std::string::npos),
++                   static_cast<int>(bytes.find(probe_tl) != std::string::npos));
++      std::fflush(stderr);
++    }
+   }
+ 
+   size_t min_gzipped_size = 128;

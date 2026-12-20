@@ -1,0 +1,23 @@
+--- a/telegram-bot-api/Client.cpp
++++ b/telegram-bot-api/Client.cpp
+@@ -33,6 +33,7 @@
+ #include "td/utils/Time.h"
+ #include "td/utils/utf8.h"
+ 
++#include <cstdio>
+ #include <cstdlib>
+ #include <utility>
+ 
+@@ -15351,6 +15352,12 @@
+ }
+ 
+ td::Status Client::process_edit_message_text_query(PromisedQueryPtr &query) {
++  if (query->has_arg("rich_message") && query->has_arg("inline_message_id")) {
++    const auto rich_json = query->arg("rich_message").str();
++    std::fprintf(stderr, "[rich-emoji-trace] stage=http_edit probe_marker=%d\n",
++                 static_cast<int>(rich_json.find("5276324072815375359") != td::string::npos));
++    std::fflush(stderr);
++  }
+   object_ptr<td_api::InputMessageContent> input_message_text;
+   if (query->has_arg("rich_message")) {
+     TRY_RESULT(input_rich_message, get_input_rich_message(query.get()));

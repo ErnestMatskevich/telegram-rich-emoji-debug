@@ -32,8 +32,8 @@ In the service Variables add:
 - TELEGRAM_BOT_TOKEN (only @RichEmojiDebugBot; not needed until phase two).
 
 The build checks out the official Bot API revision in scripts/upstream.sha
-and its pinned TDLib submodule, then compiles in Release mode. No changes to
-upstream sources. Default BUILD_JOBS is 2 to limit compiler memory; a Railway
+and its pinned TDLib submodule, then compiles in Release mode. Diagnostic-only patches are applied to
+upstream sources (see patches/README.md). Default BUILD_JOBS is 2 to limit compiler memory; a Railway
 build variable can override the Docker build argument if needed. The startup
 log prints both upstream commit hashes. The local HTTP listener alone does not
 prove Telegram/MTProto connectivity.
@@ -71,6 +71,15 @@ inline editMessageText returns True, not the resulting rich message.
 The log contains pseudonymous identifiers; inline callback cannot itself reveal
 reply status or chat type, so record these manually. Review logs before sharing.
 The old and new messages use compatible callback format.
+
+## C++ trace (after baseline reproduction)
+
+Keep the existing Railway variables and test-bot session; no additional
+cloud logOut is needed for this redeploy. The patched C++ build may take
+as long as the initial build. Startup should print
+`Diagnostics: rich-emoji-trace-v1`. See [patches/README.md](patches/README.md)
+for the trace stages and interpretation. Test fresh inline messages one
+at a time and copy only lines prefixed `[rich-emoji-trace]`.
 
 ## Local smoke tests
 
